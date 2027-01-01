@@ -35,6 +35,62 @@ fn validate_line_syntax_counts_corruption_like_parse_line() {
     }
 }
 
+/// A `message` is conversation on a `user` or `assistant` line, on a line with no type and on
+/// csift's own elicitation marker. On every other type it is the line's payload.
+#[test]
+fn a_message_is_kept_only_where_it_is_conversation() {
+    let msg = r#""message":{"role":"user","content":"x"}"#;
+    for (head, kept) in [
+        (r#""type":"user","#, true),
+        (r#""type":"assistant","#, true),
+        ("", true),
+        (r#""type":"system","csift":"elicitation-marker-v1","#, true),
+        (r#""type":"system","#, false),
+        (r#""type":"api-request-blob","#, false),
+        (r#""type":"some-later-type","#, false),
+    ] {
+        for line in [
+            format!("{{{head}{msg}}}"),
+            format!("{{{msg},{}}}", head.trim_end_matches(',')).replace(",}", "}"),
+        ] {
+            let rec = parse_line(line.as_bytes()).unwrap().unwrap();
+            assert_eq!(rec.message.is_some(), kept, "{line}");
+            assert!(payload_message(line.as_bytes()).is_some(), "{line}");
+        }
+    }
+}
+
+/// The scan-side skip reads a LEADING type only, and never takes a line whose parse would
+/// have failed: that line has to stay a candidate to be counted.
+#[test]
+fn a_payload_copy_is_told_by_its_leading_type() {
+    let blob = br#" { "type" : "api-request-blob", "message":{"role":"user","content":"x"}}"#;
+    assert!(line_is_payload_copy(blob));
+    assert!(!line_has_role_marker(blob));
+    for other in [
+        r#"{"type":"user","message":{"role":"user","content":"x"}}"#,
+        r#"{"type":"assistant","message":{"role":"assistant","content":"x"}}"#,
+        r#"{"type":"attachment","attachment":{"role":"user"}}"#,
+        r#"{"type":"system","message":{"role":"user"}}"#,
+        r#"{"type":"last-prompt","message":{"role":"user"}}"#,
+        r#"{"type":"some-later-type","uuid":"u1","message":{"role":"user","content":"x"}}"#,
+        r#"{"message":{"role":"user","content":"x"},"type":"api-request-blob"}"#,
+        r#"{"type":"api-request-blob","message":{"role":"user","content":broken}}"#,
+    ] {
+        assert!(!line_is_payload_copy(other.as_bytes()), "{other}");
+        assert!(line_has_role_marker(other.as_bytes()), "{other}");
+    }
+    for no_role in [
+        r#"{"type":"last-prompt","leafUuid":"u1"}"#,
+        r#"{"type":7,"role":1}"#,
+        r#"{"type":"torn"#,
+        "[1]",
+        "",
+    ] {
+        assert!(!line_is_payload_copy(no_role.as_bytes()), "{no_role}");
+    }
+}
+
 #[test]
 fn empty_file_is_safe() {
     let f = tempfile_path::TempJsonl::empty();

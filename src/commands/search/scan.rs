@@ -315,22 +315,26 @@ pub(crate) fn search_one_file(
             }
             let can_hit = matcher.line_may_match(line);
             match crate::parse::parse_line(line) {
-                Ok(Some(rec)) => crate::parse::SplitVerdict::First(Kept {
-                    rec,
-                    can_hit,
-                    line_no,
-                    from_sidecar: false,
-                    // A NON-ROLE line is one a gate admitted, and its content lives in
-                    // fields the `Record` struct does not model - so the render and the
-                    // unmodeled unit need the bytes. An ADDRESSED line keeps them too,
-                    // whatever its role marker: the 1:1 law's key=value body is read off
-                    // the raw line, and a text-less message record has nothing else to
-                    // render. An ordinary conversation record on an ordinary scan
-                    // allocates nothing.
-                    gated_raw: (!crate::parse::line_has_role_marker(line)
-                        || address.is_some_and(|a| a.lines.contains(&line_no)))
-                    .then(|| String::from_utf8_lossy(line).into_owned()),
-                }),
+                Ok(Some(rec)) => {
+                    let payload = !rec.is_conversation();
+                    crate::parse::SplitVerdict::First(Kept {
+                        rec,
+                        can_hit,
+                        line_no,
+                        from_sidecar: false,
+                        // A NON-ROLE line is one a gate admitted, and its content lives in
+                        // fields the `Record` struct does not model - so the render and the
+                        // unmodeled unit need the bytes. An ADDRESSED line keeps them too,
+                        // whatever its role marker: the 1:1 law's key=value body is read off
+                        // the raw line, and a text-less message record has nothing else to
+                        // render. So does a line a `--uuid` address may name whose `message`
+                        // is its payload, which the record no longer holds. An ordinary
+                        // conversation record on an ordinary scan allocates nothing.
+                        gated_raw: (!crate::parse::line_has_role_marker(line)
+                            || address.is_some_and(|a| a.lines.contains(&line_no) || payload))
+                        .then(|| String::from_utf8_lossy(line).into_owned()),
+                    })
+                }
                 Ok(None) => crate::parse::SplitVerdict::Ignore,
                 Err(_) => crate::parse::SplitVerdict::Skip,
             }

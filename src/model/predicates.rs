@@ -316,6 +316,20 @@ impl Record {
         Some(flatten_content_text(content))
     }
 
+    /// Whether this record's `message` is CONVERSATION: its top-level type is `user` or
+    /// `assistant`, or it has no type at all. An elicitation marker of csift's own sidecar
+    /// counts by its own fields whatever type it is written under.
+    ///
+    /// On any other type a `message` is that line's payload. Claude Code's request log
+    /// writes `type:"api-request-blob"` lines holding one message of an API request body
+    /// each, a second copy of text the conversation already has; read as conversation, the
+    /// copy is a second tool call, a second image and a call nothing answers.
+    #[must_use]
+    pub fn is_conversation(&self) -> bool {
+        matches!(self.r#type.as_deref(), None | Some("user" | "assistant"))
+            || self.is_elicitation_marker()
+    }
+
     /// The content blocks of this record's message, if it has an array body.
     /// Returns `None` for string content or no message.
     #[must_use]

@@ -253,6 +253,11 @@ pub(crate) fn record_raw_text(
         // No `message` blocks -> a system record: the boundary's content + compactMetadata.
         return system_record_text(rec);
     };
+    message_text(msg)
+}
+
+/// A message's own text: the bare string, or its text blocks joined with a newline.
+fn message_text(msg: &crate::model::Message) -> Option<String> {
     match msg.content.as_ref()? {
         Content::Text(s) => Some(s.clone()),
         Content::Blocks(blocks) => {
@@ -266,6 +271,17 @@ pub(crate) fn record_raw_text(
             (!parts.is_empty()).then(|| parts.join("\n"))
         }
     }
+}
+
+/// The text of a `message` that is a line's PAYLOAD rather than conversation, read off the
+/// source line because [`crate::parse::parse_line`] drops it from the record. For an
+/// ADDRESSED line only: an address prints what the line says, while a scan must never find
+/// this text, so no record-level render reaches it.
+pub(crate) fn payload_text(rec: &Record, raw: Option<&str>) -> Option<String> {
+    if rec.is_conversation() {
+        return None;
+    }
+    message_text(&crate::parse::payload_message(raw?.as_bytes())?)
 }
 
 /// The MATCHABLE-TEXT LAW: the body of a unit whose content lives in fields `Record`

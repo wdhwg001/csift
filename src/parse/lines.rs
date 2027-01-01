@@ -91,12 +91,19 @@ pub(crate) fn mmap_file(path: &Path) -> Result<Option<Mmap>> {
 /// the quoted key + an O(1) verify per hit; a keyless line costs ONE scan where a
 /// two-spelling disjunct costs two, so section 7 holds (benchmarked on the real corpus).
 /// The quoted-key needle cannot match content text: inside a JSON string the quotes
-/// are escaped (`\"role\"`), which breaks the needle bytes.
+/// are escaped (`\"role\"`), which breaks the needle bytes. A line whose message is another
+/// line type's payload is refused ([`line_is_payload_copy`]).
 pub(crate) fn line_role_value_matches(
     line: &[u8],
     accept_user: bool,
     accept_assistant: bool,
 ) -> bool {
+    line_names_role(line, accept_user, accept_assistant) && !line_is_payload_copy(line)
+}
+
+/// The byte half of [`line_role_value_matches`]: a `role` key with an accepted value sits
+/// somewhere on the line, whoever's it is.
+fn line_names_role(line: &[u8], accept_user: bool, accept_assistant: bool) -> bool {
     const KEY: &[u8] = br#""role""#;
     // Built ONCE (memchr's construct-once pattern): this predicate runs per LINE across
     // every spanning command's stage-1 prefilter, and the stateless `memmem::find`
@@ -161,6 +168,51 @@ pub(crate) fn line_may_carry_ask_call(line: &[u8]) -> bool {
     ASK.find(line).is_some() && line_has_assistant_role_marker(line)
 }
 
+/// True for a line no scan can emit and no address but its line number can name: it OPENS
+/// with a top-level `type` csift models no leaf for, names a `role`, carries no `uuid` key
+/// and is valid JSON. The role belongs to that line's payload ([`Record::is_conversation`]),
+/// so a scan need not build a record for it. Claude Code's request log
+/// (`type:"api-request-blob"`) is that shape, and can be a seventh of a transcript's bytes.
+///
+/// Only a LEADING `type` is read. Finding one written after the payload walks the payload,
+/// which every conversation record would pay for; such a line is parsed, and
+/// [`parse_line`] applies the same rule to it. A type with leaves of its own is left to the
+/// keeps that admit it, whatever its payload names. The syntax check is what keeps the
+/// malformed count exact: a line with a broken interior answers `false` here, stays a
+/// candidate and is counted by its parse.
+pub(crate) fn line_is_payload_copy(line: &[u8]) -> bool {
+    const TYPE: &[u8] = br#""type""#;
+    static UUID: std::sync::LazyLock<memchr::memmem::Finder<'static>> =
+        std::sync::LazyLock::new(|| memchr::memmem::Finder::new(br#""uuid""#));
+    let brace = skip_ws(line, 0);
+    if line.get(brace) != Some(&b'{') {
+        return false;
+    }
+    let key = skip_ws(line, brace + 1);
+    if !line.get(key..).is_some_and(|l| l.starts_with(TYPE)) {
+        return false;
+    }
+    let colon = skip_ws(line, key + TYPE.len());
+    if line.get(colon) != Some(&b':') {
+        return false;
+    }
+    let value = skip_ws(line, colon + 1);
+    if line.get(value) != Some(&b'"') {
+        return false;
+    }
+    let Some((name, _)) = read_string_span(line, value) else {
+        return false;
+    };
+    let modeled = |t: &str| {
+        matches!(t, "user" | "assistant" | "attachment" | "system")
+            || crate::model::bookkeeping_leaf(t).is_some()
+    };
+    std::str::from_utf8(name).is_ok_and(|t| !modeled(t))
+        && line_names_role(line, true, true)
+        && UUID.find(line).is_none()
+        && validate_line_syntax(line).is_ok()
+}
+
 /// Strip a trailing `\r`/`\n` and report whether the remaining bytes are non-blank.
 pub(crate) fn line_payload(line: &[u8]) -> Option<&[u8]> {
     let line = line.strip_suffix(b"\n").unwrap_or(line);
@@ -175,6 +227,26 @@ pub(crate) fn line_payload(line: &[u8]) -> Option<&[u8]> {
 /// Parse one raw jsonl line into a [`Record`]. `Ok(None)` for an empty/blank line.
 /// A malformed (non-empty) line returns `Err` - the caller decides to skip+count.
 ///
+/// The `message` of a line that is no conversation record ([`Record::is_conversation`]) is
+/// dropped HERE, because every `Record` csift reads off a transcript is built by this
+/// function: no reader of blocks, text, usage or a stop reason can then take a payload for
+/// conversation, and none has to ask. [`payload_message`] is the one way back to it.
+pub fn parse_line(line: &[u8]) -> Result<Option<Record>> {
+    let mut rec = parse_line_as_written(line)?;
+    if let Some(r) = rec.as_mut().filter(|r| !r.is_conversation()) {
+        r.message = None;
+    }
+    Ok(rec)
+}
+
+/// The `message` a line carries as its payload, for the one surface that prints an addressed
+/// line whatever its type. `None` when the line has none or does not parse.
+pub(crate) fn payload_message(line: &[u8]) -> Option<crate::model::Message> {
+    parse_line_as_written(line).ok()??.message
+}
+
+/// [`parse_line`] before the conversation rule.
+///
 /// ONE retry, and only for a line whose BYTES are not valid UTF-8. csift reads and renders
 /// such a line lossily everywhere else - a rendered body is the source line decoded with
 /// replacement characters - so a record whose only defect is a byte that does not decode is
@@ -184,7 +256,7 @@ pub(crate) fn line_payload(line: &[u8]) -> Option<&[u8]> {
 /// skipping past it, so a byte that does not decode fails the whole record wherever on the
 /// line it sits. The retry is gated on the payload actually being invalid UTF-8, so a line
 /// that is merely bad JSON takes one parse, one error and one malformed count.
-pub fn parse_line(line: &[u8]) -> Result<Option<Record>> {
+fn parse_line_as_written(line: &[u8]) -> Result<Option<Record>> {
     let Some(payload) = line_payload(line) else {
         return Ok(None);
     };

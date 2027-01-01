@@ -33,7 +33,7 @@ where
     F: Fn(&[u8]) -> bool + Sync,
 {
     scan_lines_parallel(bytes, |line, line_no| {
-        if !prefilter(line) {
+        if !prefilter(line) || line_is_payload_copy(line) {
             // The malformed-line rule: a NON-candidate line still gets the O(1) shape check, so
             // corrupt lines (free-text garbage, crash-truncation) are COUNTED, never
             // invisible - the byte prefilter must not exempt them from the malformed law.
@@ -73,7 +73,7 @@ where
     F: Fn(&[u8]) -> bool + Sync,
 {
     scan_lines_parallel_split(bytes, |line, line_no| {
-        if !prefilter(line) {
+        if !prefilter(line) || line_is_payload_copy(line) {
             if let Some(row) = spine_record(line_no, line) {
                 return SplitVerdict::Second(row);
             }

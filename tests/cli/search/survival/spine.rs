@@ -252,76 +252,73 @@ fn the_chain_answer_is_the_same_through_every_entry() {
 const PENC: &str = "-Users-dev-example-harbor";
 const PSESS: &str = "7b6a5c4d-3e2f-4a1b-9c8d-0e1f2a3b4c5d";
 
-/// The demotion is a FIELD REDUCTION, and only a fixture richer than any real attachment
-/// can prove it from the outside. `Kept.spine` alone suppresses EMISSION, so a demotion
-/// that kept the whole record would still emit nothing and every other test here would
-/// stay green - but the per-file indexes `turns_match` builds walk the record slice
-/// WITHOUT consulting `spine` (`PlanIndex::from_records`, `build_tool_name_index`,
-/// `tool_pair_ids`, `SummarizeIndex::from_records`, `resume_prompt_uuids`), so a record
-/// that kept its payload would still feed them.
+/// A `message` is conversation on a `user` or `assistant` line alone, so a call hung on an
+/// attachment line names nothing to the per-file indexes, whether the scan reduces that line
+/// to its chain fields or keeps it whole. Claude Code writes no `message` on an attachment;
+/// the line exists here because only a record that carries one can show it is not read.
 ///
-/// A real `plan_mode` attachment carries no `message`, so none of those indexes can see
-/// it whether it is reduced or not; this fixture therefore hangs an `ExitPlanMode`
-/// `tool_use` on the attachment record BESIDE the `plan_mode` payload. Claude Code writes
-/// no such line - that is the point: the assertion holds for a record carrying fields it
-/// should not, which is what "reduced to the chain fields and nothing else" means.
-///
-/// L1 the prompt, L2 that attachment, L3 the rejection naming the plan's tool_use id
-/// (which renders a `[plan: <path>]` pointer when `PlanIndex` resolves it), L4 the reply,
-/// L5 the leaf marker.
-fn plan_payload_home() -> Home {
+/// L1 the prompt, L2 the `ExitPlanMode` call on a line of `call_type`, L3 the rejection
+/// naming the call's id (which renders a `[plan: <path>]` pointer when the call index holds
+/// it), L4 the reply, L5 the leaf marker.
+fn plan_payload_home(call_type: &str) -> Home {
     let h = Home::new();
     h.write(
         &format!("{PENC}/{PSESS}.jsonl"),
-        concat!(
+        &concat!(
             r#"{"type":"user","uuid":"u1","parentUuid":null,"timestamp":"2026-06-07T05:00:00.000Z","message":{"role":"user","content":"plan the harbor survey"}}"#, "\n",
-            r#"{"type":"attachment","uuid":"at1","parentUuid":"u1","timestamp":"2026-06-07T05:01:00.000Z","attachment":{"type":"plan_mode","planFilePath":"/Users/dev/plans/harbor.md","note":"entered plan mode before compact_boundary metadata was written"},"message":{"role":"assistant","id":"m1","content":[{"type":"tool_use","id":"toolu_PLANX","name":"ExitPlanMode","input":{"plan":"survey the harbor","planFilePath":"/Users/dev/plans/harbor.md"}}]}}"#, "\n",
+            r#"{"type":"CALL_TYPE","uuid":"at1","parentUuid":"u1","timestamp":"2026-06-07T05:01:00.000Z","attachment":{"type":"plan_mode","planFilePath":"/Users/dev/plans/harbor.md","note":"entered plan mode before compact_boundary metadata was written"},"message":{"role":"assistant","id":"m1","content":[{"type":"tool_use","id":"toolu_PLANX","name":"ExitPlanMode","input":{"plan":"survey the harbor","planFilePath":"/Users/dev/plans/harbor.md"}}]}}"#, "\n",
             r#"{"type":"user","uuid":"rej","parentUuid":"at1","timestamp":"2026-06-07T05:02:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_PLANX","is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\nrun the smoke tests once before calling it done"}]}}"#, "\n",
             r#"{"type":"assistant","uuid":"a2","parentUuid":"rej","timestamp":"2026-06-07T05:03:00.000Z","message":{"role":"assistant","id":"m2","content":[{"type":"text","text":"adding the smoke-test check"}]}}"#, "\n",
             r#"{"type":"last-prompt","leafUuid":"a2"}"#, "\n",
-        ),
+        )
+        .replace("CALL_TYPE", call_type),
     );
     h
 }
 
 #[test]
-fn a_demoted_record_feeds_no_per_file_index_a_flagless_scan_builds() {
-    let h = plan_payload_home();
+fn a_call_on_an_attachment_line_feeds_no_per_file_index() {
     const POINTER: &str = "[plan: /Users/dev/plans/harbor.md]";
+    let h = plan_payload_home("attachment");
 
-    // Flagless: the attachment is reduced to its chain fields, so the plan index never
-    // learns the tool_use id and the rejection renders with no pointer.
-    let bare = h.run(&["search", "smoke tests", &at(PSESS)]);
-    assert!(bare.success, "stderr: {}", bare.stderr);
+    // Reduced to its chain fields on a flagless scan, kept whole under the flag: the
+    // rejection surfaces both times and the payload's call is named neither time.
+    for flags in [&[][..], &["--attachments"][..]] {
+        let target = at(PSESS);
+        let mut args = vec!["search", "smoke tests", target.as_str()];
+        args.extend(flags);
+        let out = h.run(&args);
+        assert!(out.success, "stderr: {}", out.stderr);
+        assert!(
+            out.stdout.contains("user.rejection") && out.stdout.contains("smoke tests"),
+            "the rejection itself surfaces under {flags:?}:\n{}",
+            out.stdout
+        );
+        assert!(
+            !out.stdout.contains(POINTER),
+            "an attachment's message binds no plan under {flags:?}:\n{}",
+            out.stdout
+        );
+    }
+
+    // The same call on the line type Claude Code writes it on binds the plan, so the
+    // absence above is the line type's doing and not the fixture's.
+    let spoken = plan_payload_home("assistant").run(&["search", "smoke tests", &at(PSESS)]);
+    assert!(spoken.success, "stderr: {}", spoken.stderr);
     assert!(
-        bare.stdout.contains("user.rejection") && bare.stdout.contains("smoke tests"),
-        "the rejection itself still surfaces:\n{}",
-        bare.stdout
-    );
-    assert!(
-        !bare.stdout.contains(POINTER),
-        "a demoted record binds no plan - it kept structure and nothing else:\n{}",
-        bare.stdout
+        spoken.stdout.contains(POINTER),
+        "the call on an assistant line resolves:\n{}",
+        spoken.stdout
     );
 
-    // The flag keeps the same record WHOLE, and the pointer comes back. Same file, same
-    // pattern, same rejection: the only variable is whether the record was reduced.
-    let flagged = h.run(&["search", "smoke tests", &at(PSESS), "--attachments"]);
-    assert!(flagged.success, "stderr: {}", flagged.stderr);
-    assert!(
-        flagged.stdout.contains(POINTER),
-        "--attachments admits the record whole, so the plan resolves:\n{}",
-        flagged.stdout
-    );
-
-    // And the demotion still does not cost the chain: every conversation record is live.
+    // The reduction does not cost the chain: every conversation record is live.
     let json = h.run(&["search", "", &at(PSESS), "--format", "json"]);
     assert!(json.success, "stderr: {}", json.stderr);
     assert!(
         survival_by_line(&json.stdout)
             .iter()
             .all(|(_, s)| s == "live"),
-        "the chain reads through the demoted attachment:\n{}",
+        "the chain reads through the reduced attachment:\n{}",
         json.stdout
     );
 }

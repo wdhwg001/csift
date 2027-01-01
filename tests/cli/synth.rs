@@ -84,6 +84,22 @@ fn csift_counts_what_the_generator_says_it_wrote() {
         );
     }
     assert_eq!(main["skipped_lines"], 0);
+    // The request log stores pictures and calls a second time; neither is conversation.
+    let pictures = rows(
+        &h,
+        &["image", &target, "--no-subagents", "--format", "json"],
+    );
+    let listed = pictures.iter().filter(|r| r["kind"] == "image").count();
+    assert_eq!(m["images"], listed);
+    let status = rows(
+        &h,
+        &["status", &target, "--no-subagents", "--format", "json"],
+    );
+    let verdict = status.iter().find(|r| r["kind"] == "verdict").unwrap();
+    assert_ne!(
+        verdict["verdict"], "running",
+        "the last reply ended its turn"
+    );
 
     let spanned = rows(&h, &[&["stats", &target], &all[..]].concat());
     let lanes: Vec<&Value> = spanned

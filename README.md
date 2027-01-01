@@ -310,14 +310,14 @@ Every range carries one receipt, and a receipt has to have measured something ou
 <!-- ledger-tally:begin -->
 | attribution | claims | share | meaning |
 |---|---:|---:|---|
-| end-to-end | 591 | 78.7% | the writer, its gate and its trigger read in the shipped binary, and a specimen observed on disk or live |
-| &nbsp;&nbsp;of which chain traced | 591 | 78.7% | the three hops quoted at byte offsets in `producer_chain`; the anchors line below is the measured state of those offsets |
-| specimen-only | 51 | 6.8% | observed on disk or live; the writer not traced (or traced only in part) (25 of them with a partly traced writer) |
+| end-to-end | 591 | 78.6% | the writer, its gate and its trigger read in the shipped binary, and a specimen observed on disk or live |
+| &nbsp;&nbsp;of which chain traced | 591 | 78.6% | the three hops quoted at byte offsets in `producer_chain`; the anchors line below is the measured state of those offsets |
+| specimen-only | 52 | 6.9% | observed on disk or live; the writer not traced (or traced only in part) (25 of them with a partly traced writer) |
 | producer-only | 79 | 10.5% | the writer traced in full; no specimen exists in the corpus or could be produced here |
 | partial-producer | 13 | 1.7% | a template or field located without its gate and trigger; no specimen |
 | by-elimination | 0 | 0.0% | neither leg; attributed by exclusion or from csift's own design |
 | upstream | 17 | 2.3% | the producer lies outside the shipped binary by construction (the model or API side, the operating system, a native runtime binding); the client-side treatment is traced and a specimen observed |
-| total | 751 | 100.0% | one claim per Claude Code behavior csift depends on, verified at Claude Code 2.1.258 |
+| total | 752 | 100.0% | one claim per Claude Code behavior csift depends on, verified at Claude Code 2.1.258 |
 
 A traced claim pins each hop at a byte offset in that build, and the gate re-reads every one of them:
 

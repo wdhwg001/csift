@@ -19,6 +19,7 @@ mod plan_audit;
 mod plan_facts;
 mod plan_whoami;
 mod recover;
+mod request_log;
 mod search;
 mod show;
 mod spanning;

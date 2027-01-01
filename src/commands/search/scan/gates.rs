@@ -162,6 +162,12 @@ fn bookkeeping_hit(line: &[u8], mask: u32) -> bool {
 /// matching [`CandidateGates`] flag admits them. Kept deliberately permissive
 /// (substring, not structural) so no genuine turn is lost.
 pub(crate) fn line_is_transcript_candidate(line: &[u8], gates: &CandidateGates) -> bool {
+    // A request-log line can hold megabytes and can emit nothing on a scan, so it is refused
+    // before the needles below walk it. The test reads the line's first key and no further
+    // for any other line.
+    if crate::parse::line_is_payload_copy(line) {
+        return false;
+    }
     let needs_compact_boundary = gates.compact_boundary;
     let needs_hook_context = gates.hook_context;
     let needs_attachments = gates.attachments;
