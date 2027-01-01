@@ -11,8 +11,10 @@ readme = "README.md"
 keywords = ["claude-code", "claude", "jsonl", "transcript", "search"]
 categories = ["command-line-utilities", "development-tools"]
 # CLAUDE.md is a symlink to AGENTS.md; `cargo package` would dereference it into
-# a duplicate copy inside the crate tarball.
-exclude = ["CLAUDE.md"]
+# a duplicate copy inside the crate tarball. INTROSPECTION.json is the repository's own
+# verification record: nothing csift builds or runs reads it, and it is larger than all the
+# source beside it.
+exclude = ["CLAUDE.md", "INTROSPECTION.json"]
 
 [[bin]]
 name = "csift"
