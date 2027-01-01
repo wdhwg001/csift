@@ -23,6 +23,7 @@ mod search;
 mod show;
 mod spanning;
 mod stats;
+mod synth;
 mod targeting;
 mod verbatim;
 mod whoami_lane;
