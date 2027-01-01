@@ -5,6 +5,35 @@ gets one entry, written in the commit that releases it. csift is pre-1.0 and fol
 SemVer in its pre-1.0 form. A breaking surface change bumps the MINOR version, and a
 non-breaking surface change bumps the PATCH.
 
+## [0.13.1] - 2027-01-01
+
+### Fixed
+
+- `csift status` reported finished sessions as `running`. Claude Code 2.1.301 and later
+  write a log of their API requests into the transcript, on lines of type
+  `api-request-blob`. Each line holds one message of a request. It repeats text that the
+  conversation already holds. csift read these copies as conversation. The copy of an old
+  tool call could then be the newest call in the file. csift took it for a call that had
+  not returned. `csift wait --until stop` waited for such a session until its timeout.
+  Measured on 200 sessions of one machine that hold this log and had been idle for over a
+  day, 112 read `running` under 0.13.0. Under 0.13.1 one does, and its last tool call
+  never returned.
+
+- The same copies reached three other answers. `stats` counted the tool calls in them a
+  second time. `image` could give the line of a copy as the place of a picture. A
+  `reports` edge in `search` could name a copy where it should name the record that made
+  the call. Counts of tools in `stats` can therefore be lower than under 0.13.0 on a
+  transcript that holds a request log.
+
+- csift now reads a `message` as conversation only on a `user` or an `assistant` line.
+  `csift show TARGET --line N` still prints the text of a request log line. The line types
+  that `stats` lists still include it.
+
+### Changed
+
+- The crate on crates.io no longer contains `INTROSPECTION.json`. Only the
+  repository's own checks read that file. Nothing that csift builds or runs needs it.
+
 ## [0.13.0] - 2026-10-04
 
 Some terms recur through this entry. A label is the `role.category.leaf` path csift puts

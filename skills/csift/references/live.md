@@ -27,7 +27,7 @@ These two commands answer "now": run twice, they can differ, while `search`, `sh
 | `stale-dead` | the registry row's process is gone (a process-start-time check guards against a reused pid); the tail says how it ended. Without a registry row a dead session gets no `stale-dead`: it reads from its tail alone, as the verdict of the transcript's last state |
 | `unknown` | the evidence is missing or contradicts itself |
 
-Precedence when several apply: dead, then a person, then running, then children, then background, then end of turn, then unknown (docs: SPEC.md section 6.13, https://github.com/wdhwg001/csift/blob/v0.13.0/SPEC.md). Measured on three live sessions: `idle-background-open`, `waiting-hitl`, `waiting-children` (`csift status @<uuid> --format json`).
+Precedence when several apply: dead, then a person, then running, then children, then background, then end of turn, then unknown (docs: SPEC.md section 6.13, https://github.com/wdhwg001/csift/blob/v0.13.1/SPEC.md). Measured on three live sessions: `idle-background-open`, `waiting-hitl`, `waiting-children` (`csift status @<uuid> --format json`).
 
 The everyday questions, and the verdict that answers each while the evidence carries a `registry` row (`csift status @<uuid> --format json`, measured on each session named):
 
