@@ -36,19 +36,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Two things the tests of this version take for granted: that a path without a drive
+      # lies on C:, and that the machine does not stand west of Greenwich, where the instants
+      # they print fall on the day before.
+      - name: Work on drive C in UTC
+        run: |
+          tzutil /s "UTC"
+          Copy-Item -Recurse -Force "$env:GITHUB_WORKSPACE" C:\csift
       - name: Install Rust
         run: |
           rustup toolchain install 1.89.0-${{ matrix.target }} --profile minimal --force-non-host
           rustup default 1.89.0-${{ matrix.target }}
           rustc -vV
       - name: Build
+        working-directory: C:\csift
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Keep the program
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: csift-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/csift.exe
+          path: C:\csift\target\${{ matrix.target }}\release\csift.exe
           if-no-files-found: error
           retention-days: 14
       - name: Test
+        working-directory: C:\csift
         run: cargo test --release --locked --target ${{ matrix.target }} --no-fail-fast
