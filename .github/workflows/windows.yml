@@ -1,0 +1,54 @@
+# Builds csift for Windows and runs its whole test suite there.
+#
+# It starts only for a push to the branch windows-build. It uses no secret and releases
+# nothing: each program is kept as an artifact, for a person to check and to attach to a
+# release by hand.
+name: Windows build
+
+on:
+  push:
+    branches: [windows-build]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      # One machine's failure says nothing about the other.
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    env:
+      # The C runtime is linked in, so the program runs without a redistributable package.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      # The tests compare files byte by byte, and git on Windows rewrites line endings.
+      - name: Keep line endings as they are in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.89.0-${{ matrix.target }} --profile minimal --force-non-host
+          rustup default 1.89.0-${{ matrix.target }}
+          rustc -vV
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Keep the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: csift-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/csift.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Test
+        run: cargo test --release --locked --target ${{ matrix.target }} --no-fail-fast
